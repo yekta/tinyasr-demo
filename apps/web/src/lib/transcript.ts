@@ -18,7 +18,7 @@ export const applyEvents = (transcript: Transcript, events: RecognizerEvent[], c
     return current
   }, transcript)
 
-const isBreak = (word: Word) => word.text === "\n" || word.text === "\n\n"
+export const isBreak = (word: Word) => word.text === "\n" || word.text === "\n\n"
 
 /** Words split at the line breaks the model puts in. */
 export function paragraphs(words: Word[]) {

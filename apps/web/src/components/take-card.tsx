@@ -31,7 +31,7 @@ import { codeLabel } from "@/engine/catalog"
 import type { Word } from "@/engine/protocol"
 import { clock } from "@/lib/format"
 import { removeTake, transcribeFile, type Take } from "@/lib/takes"
-import { joinWords, paragraphs, toSrt, toText } from "@/lib/transcript"
+import { isBreak, joinWords, paragraphs, toSrt, toText } from "@/lib/transcript"
 
 export function TakeCard({ take, canRedo }: { take: Take; canRedo: boolean }) {
   const { words, open, tail } = take.transcript
@@ -39,11 +39,22 @@ export function TakeCard({ take, canRedo }: { take: Take; canRedo: boolean }) {
   const isDone = take.status === "done"
   const isEmpty = words.length + open.length + tail.length === 0
   const live = [...open, ...tail]
+  const blocks = useMemo(() => paragraphs(words), [words])
+  const lastWord = words.at(-1)
+  // The sentence being spoken continues the last paragraph, so it doesn't move once it's final.
+  const liveBlock = live.length === 0 ? -1 : lastWord && !isBreak(lastWord) ? blocks.length - 1 : blocks.length
+  const liveText = (
+    <>
+      {joinWords(open)}
+      {open.length > 0 && !tail[0]?.join && " "}
+      <span className="text-muted-foreground">{joinWords(tail)}</span>
+    </>
+  )
   const onScroll = useFollow(player.transcript, take.transcript, !isDone)
 
   return (
     <article aria-label={take.name} className="border">
-      <header className="flex min-h-9 items-center gap-3 border-b border-dashed pl-3">
+      <header className="flex h-9.25 items-center gap-3 border-b border-dashed pl-3">
         <h2 className="min-w-0 truncate font-mono text-sm">{take.name}</h2>
         <TakeStatus take={take} />
         {isDone && (
@@ -77,28 +88,33 @@ export function TakeCard({ take, canRedo }: { take: Take; canRedo: boolean }) {
           </Button>
         )}
       </header>
-      {isEmpty ? (
-        <p className={`px-3 py-4 text-base ${take.error ? "text-destructive" : "text-muted-foreground"}`}>
-          {take.error ?? (isDone ? "No speech was heard." : "Listening for speech…")}
-        </p>
-      ) : (
-        <div
-          ref={player.transcript}
-          onClick={player.playWord}
-          onScroll={onScroll}
-          className="max-h-[60svh] space-y-3 overflow-y-auto px-3 py-4 text-lg leading-relaxed [&_[data-now]]:bg-primary [&_[data-now]]:text-primary-foreground"
-        >
-          <Words words={words} canPlay={isDone && take.audio !== null} />
-          {live.length > 0 && (
-            <p dir="auto">
-              {joinWords(open)}
-              {open.length > 0 && !tail[0]?.join && " "}
-              <span className="text-muted-foreground">{joinWords(tail)}</span>
-            </p>
-          )}
-          {take.error && <p className="text-base text-destructive">{take.error}</p>}
-        </div>
-      )}
+      <div
+        ref={player.transcript}
+        onClick={player.playWord}
+        onScroll={onScroll}
+        className="max-h-[60svh] space-y-3 overflow-y-auto px-3 py-4 text-lg leading-relaxed [&_[data-now]]:bg-primary [&_[data-now]]:text-primary-foreground"
+      >
+        {blocks.map((block, index) => (
+          <p key={index} dir="auto">
+            <Words words={block} canPlay={isDone && take.audio !== null} />
+            {index === liveBlock && (
+              <>
+                {!live[0].join && " "}
+                {liveText}
+              </>
+            )}
+          </p>
+        ))}
+        {liveBlock === blocks.length && (
+          <p key={liveBlock} dir="auto">
+            {liveText}
+          </p>
+        )}
+        {isEmpty && !take.error && (
+          <p className="text-muted-foreground">{isDone ? "No speech was heard." : "Listening for speech…"}</p>
+        )}
+        {take.error && <p className="text-destructive">{take.error}</p>}
+      </div>
       {player.controls && <div hidden={!isDone}>{player.controls}</div>}
     </article>
   )
@@ -133,20 +149,16 @@ function TakeStatus({ take }: { take: Take }) {
 }
 
 const Words = memo(function Words({ words, canPlay }: { words: Word[]; canPlay: boolean }) {
-  return paragraphs(words).map((paragraph, index) => (
-    <p key={index} dir="auto">
-      {paragraph.map((word, position) => [
-        position > 0 && !word.join && " ",
-        <span
-          key={position}
-          data-start={word.start}
-          className={canPlay ? "cursor-pointer has-hover:hover:bg-border" : undefined}
-        >
-          {word.text}
-        </span>,
-      ])}
-    </p>
-  ))
+  return words.map((word, index) => [
+    index > 0 && !word.join && " ",
+    <span
+      key={index}
+      data-start={word.start}
+      className={canPlay ? "cursor-pointer has-hover:hover:bg-border" : undefined}
+    >
+      {word.text}
+    </span>,
+  ])
 })
 
 /** Plays a take and marks the word being heard. Clicking a word plays from there. */
