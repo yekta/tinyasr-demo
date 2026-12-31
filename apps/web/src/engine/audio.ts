@@ -6,18 +6,20 @@ export type Mic = { label: string; close: () => void }
 
 /** Opens the microphone and hands over 16 kHz pieces. The models expect audio without the browser's processing. */
 export async function openMic(onSamples: (samples: Float32Array<ArrayBuffer>) => void): Promise<Mic> {
-  const stream = await navigator.mediaDevices.getUserMedia({
-    audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
-  })
+  // Everything is ready before the microphone opens, so the first word isn't lost.
   const context = new AudioContext()
+  let stream: MediaStream | null = null
   const close = () => {
-    for (const track of stream.getTracks()) track.stop()
+    for (const track of stream?.getTracks() ?? []) track.stop()
     void context.close()
   }
   try {
     await context.audioWorklet.addModule(micWorklet)
     const node = new AudioWorkletNode(context, "mic", { numberOfOutputs: 0 })
     node.port.onmessage = (event: MessageEvent<Float32Array<ArrayBuffer>>) => onSamples(event.data)
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+    })
     context.createMediaStreamSource(stream).connect(node)
     await context.resume()
   } catch (error) {
